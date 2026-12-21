@@ -44,7 +44,7 @@ const app = express();
 app.disable("x-powered-by");
 
 const allowedOrigins = new Set([
-    "https://delicate-teal-swan-84.hostingersite.com"
+    "https://resolute-olivedrab-lapwing-91.hostingersite.com"
 ]);
 
 app.use((req, res, next) => {
