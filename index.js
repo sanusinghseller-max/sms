@@ -44,7 +44,7 @@ const app = express();
 app.disable("x-powered-by");
 
 const allowedOrigins = new Set([
-    "https://ninjapanelrr15.web.app"
+    "https://delicate-teal-swan-84.hostingersite.com"
 ]);
 
 app.use((req, res, next) => {
@@ -534,5 +534,156 @@ app.post("/search-test-messages", async (req, res) => {
     }
 });
 
+app.post("/search-registered-devices", async (req, res) => {
+    try {
+        const authorization = req.headers.authorization || "";
+        const match = authorization.match(/^Bearer\s+(.+)$/i);
+
+        if (!match) {
+            return res.status(401).json({
+                success: false,
+                error: "Authentication required"
+            });
+        }
+
+        const decodedToken = await getAuth().verifyIdToken(match[1]);
+
+        // Only authorized administrators can search all devices.
+        if (decodedToken.admin !== true) {
+            return res.status(403).json({
+                success: false,
+                error: "Admin access required"
+            });
+        }
+
+        const search = String(req.body?.query ?? "")
+            .trim()
+            .toLowerCase();
+
+        if (!search || search.length > 100) {
+            return res.status(400).json({
+                success: false,
+                error: "Valid search query required"
+            });
+        }
+
+        const cursor = req.body?.cursor ?? null;
+
+        if (cursor !== null && typeof cursor !== "string") {
+            return res.status(400).json({
+                success: false,
+                error: "Invalid cursor"
+            });
+        }
+
+        const limit = 10;
+
+        const snapshot = await database
+            .ref("registeredDevices")
+            .get();
+
+        if (!snapshot.exists()) {
+            return res.status(200).json({
+                success: true,
+                devices: [],
+                nextCursor: null
+            });
+        }
+
+        const matches = [];
+
+        snapshot.forEach(deviceSnapshot => {
+            const deviceId = deviceSnapshot.key;
+            const record = deviceSnapshot.val();
+
+            if (!record || typeof record !== "object") {
+                return false;
+            }
+
+            const searchable = [
+                deviceId,
+                record.deviceId,
+                record.deviceName,
+                record.model,
+                record.manufacturer,
+                record.brand,
+                record.phoneNumber,
+                record.mobileNumber
+            ]
+                .map(value => String(value ?? "").toLowerCase())
+                .join(" ");
+
+            if (!searchable.includes(search)) {
+                return false;
+            }
+
+            matches.push({
+                ...record,
+                deviceId
+            });
+
+            return false;
+        });
+
+        matches.sort((a, b) =>
+            a.deviceId.localeCompare(b.deviceId)
+        );
+
+        const startIndex = cursor
+            ? matches.findIndex(
+                item => item.deviceId === cursor
+            ) + 1
+            : 0;
+
+        if (cursor && startIndex === 0) {
+            return res.status(400).json({
+                success: false,
+                error: "Invalid or expired cursor"
+            });
+        }
+
+        const page = matches.slice(
+            startIndex,
+            startIndex + limit + 1
+        );
+
+        const hasMore = page.length > limit;
+        const devices = page.slice(0, limit);
+
+        const last = devices[devices.length - 1];
+
+        const nextCursor = hasMore && last
+            ? last.deviceId
+            : null;
+
+        return res.status(200).json({
+            success: true,
+            devices,
+            nextCursor
+        });
+
+    } catch (error) {
+        console.error("Registered device search failed:", error);
+
+        if (error.code?.startsWith("auth/")) {
+            return res.status(401).json({
+                success: false,
+                error: "Invalid authentication token"
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            error: "Device search failed"
+        });
+    }
+});
+
+
+const PORT = process.env.PORT || 3000;
+
+app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running on port ${PORT}`);
+});
 
 module.exports = app;
